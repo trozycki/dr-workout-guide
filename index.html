@@ -21,6 +21,10 @@
   .eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: rgba(255,255,255,0.4); margin-bottom: 6px; }
   .progress-bar { height: 3px; background: #1a1a1a; flex-shrink: 0; }
   .progress-fill { height: 3px; transition: width 0.3s ease; }
+  html, body { overscroll-behavior-y: none; }
+  body.kb-open #app { padding-bottom: 320px; }
+  .done-bar { display: none; }
+  body.kb-open .done-bar { display: block; position: fixed; right: 12px; top: 10px; z-index: 50; background: #f97316; color: #000; font-weight: 800; font-size: 14px; letter-spacing: .05em; padding: 10px 18px; border-radius: 999px; border: 0; }
   .screen { min-height: 100vh; display: flex; flex-direction: column; }
 
   /* Home screen */
@@ -1189,6 +1193,7 @@ function renderWorkout() {
 
   return `
   <div class="screen" id="workout-screen">
+    <button class="done-bar" onclick="dismissKeyboard()">Done</button>
     <div class="progress-bar"><div class="progress-fill" style="width:${progress*100}%;background:${accent}"></div></div>
     <div class="workout-header">
       <button class="back-btn" style="color:rgba(255,255,255,0.35);margin-bottom:0" onclick="goDay()">← Back</button>
@@ -1228,10 +1233,10 @@ function renderWorkout() {
               return `
               <div class="set-weight-row">
                 <span class="set-weight-num h" style="color:${done?accent:'rgba(255,255,255,0.4)'}">SET ${i+1}</span>
-                <input class="set-weight-input" id="set-weight-${i}" type="number" inputmode="decimal"
+                <input class="set-weight-input" id="set-weight-${i}" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocorrect="off"
                   value="${val}" placeholder="${suggested || '0'}"
                   style="border-color:${val ? accent+'60' : 'rgba(255,255,255,0.1)'}"
-                  oninput="onSetWeightInput(${i}, this.value)">
+                  oninput="onSetWeightInput(${i}, cleanNum(this))" onfocus="onNumFocus(this)">
                 <span class="set-weight-unit">lbs</span>
                 <button class="set-circle-sm${done?' done':''}" id="set-${i}"
                   style="${done?`background:${accent};border-color:${accent};color:#000`:''}"
@@ -1250,10 +1255,10 @@ function renderWorkout() {
             ${lastW ? `<span class="last-weight">Last: <span style="color:${accent}">${lastW} lbs</span></span>` : ''}
           </div>
           <div class="weight-input-row">
-            <input class="weight-input" id="weight-input" type="number" inputmode="decimal"
+            <input class="weight-input" id="weight-input" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocorrect="off"
               value="${curW}" placeholder="${lastW || '0'}"
               style="border-color:${curW ? accent+'60' : 'rgba(255,255,255,0.1)'}"
-              oninput="onWeightInput(this.value)">
+              oninput="onWeightInput(cleanNum(this))" onfocus="onNumFocus(this)">
             <span class="weight-unit">LBS</span>
           </div>
         </div>`}
@@ -1420,14 +1425,65 @@ function renderHistory() {
 function startWorkoutListeners() {
   const ws = document.getElementById('workout-screen');
   if (!ws) return;
-  let tx = null;
-  ws.addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+  let tx = null, ty = null, ok = false;
+  ws.addEventListener('touchstart', e => {
+    const t = e.target;
+    // Never treat touches on inputs, buttons or overlays as a swipe
+    ok = !(t.closest && t.closest('input, button, textarea, .timer-overlay, .failure-overlay, .jump-overlay, .done-bar'))
+         && !(document.activeElement && document.activeElement.tagName === 'INPUT')
+         && e.touches.length === 1;
+    tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+  }, { passive: true });
   ws.addEventListener('touchend', e => {
     if (tx === null) return;
     const dx = tx - e.changedTouches[0].clientX;
-    tx = null;
-    if (Math.abs(dx) > 55) { dx > 0 ? goNextEx() : goPrevEx(); }
+    const dy = ty - e.changedTouches[0].clientY;
+    const go = ok;
+    tx = ty = null; ok = false;
+    if (!go) return;
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) { dx > 0 ? goNextEx() : goPrevEx(); }
   }, { passive: true });
+  setupKeyboardHelpers();
+}
+
+// Keep only digits and one decimal point; returns the cleaned value
+function cleanNum(el) {
+  let v = String(el.value).replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const i = v.indexOf('.');
+  if (i !== -1) v = v.slice(0, i + 1) + v.slice(i + 1).replace(/\./g, '');
+  if (v.length > 6) v = v.slice(0, 6);
+  if (v !== el.value) el.value = v;
+  return v;
+}
+
+function onNumFocus(el) {
+  document.body.classList.add('kb-open');
+  setTimeout(() => { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }, 300);
+}
+
+let _kbReady = false;
+function setupKeyboardHelpers() {
+  if (_kbReady) return;
+  _kbReady = true;
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (!a || a.tagName !== 'INPUT') document.body.classList.remove('kb-open');
+    }, 50);
+  });
+  // Tap anywhere that is not an input closes the keypad
+  document.addEventListener('touchstart', e => {
+    const a = document.activeElement;
+    if (a && a.tagName === 'INPUT' && !(e.target.closest && e.target.closest('input, .done-bar'))) a.blur();
+  }, { passive: true });
+}
+
+function dismissKeyboard() {
+  const a = document.activeElement;
+  if (a && a.tagName === 'INPUT') a.blur();
 }
 
 function onWeightInput(val) {
@@ -1442,6 +1498,7 @@ function onWeightInput(val) {
 
 function onSetWeightInput(i, val) {
   const cur = Array.isArray(state.weights[state.exIdx]) ? [...state.weights[state.exIdx]] : [];
+  for (let k = 0; k < i; k++) if (cur[k] === undefined || cur[k] === null) cur[k] = '';
   cur[i] = val;
   state.weights[state.exIdx] = cur;
   const loc = getLocation();
