@@ -221,7 +221,7 @@ const WORKOUTS = {
       ex('Cable Fly', 3, '12–15', 60, 'Cables at mid height, soft elbow bend. Stop the stretch where you feel the chest, not the front of the shoulder. Squeeze hard at center.'),
       ex('Incline DB Hex Press', 3, '12–15', 45, 'On the incline bench, press the dumbbells together with palms facing each other. Squeeze them hard into each other the whole rep. Press up, lower slowly, never stop squeezing. Neutral grip, no deep shoulder stretch.'),
       ex('Hammer Strength Iso-Lateral Shoulder Press', 4, '10–12/side', 75, "Independent arms let each shoulder move naturally without loading the lower back — easier on the shoulder than a landmine or free press. Start light (10 lbs/side per the machine)."),
-      ex('Lateral Raises', 3, '12–15', 45, 'Lead with elbows. Slight forward lean.'),
+      ex('Lateral Raises', 4, '12–15', 45, 'Lead with elbows. Slight forward lean. Side delts are the Miami priority, so take every set close to failure.'),
       ex('Reverse Cable Fly', 3, '12–15', 45, 'Cross the cables, pull apart at shoulder height and lead with the elbows. Slow on the way back, no swinging.'),
       ex('Dumbbell Tricep Kickback', 3, '12–15', 45, 'Bent over, upper arm stays fixed at your side — no overhead shoulder position at all. Extend and squeeze.'),
       ex('Tricep Pushdown', 3, '12–15', 45, 'Pin elbows to sides. Squeeze fully at the bottom.'),
@@ -233,8 +233,10 @@ const WORKOUTS = {
       ex('Lat Pulldown', 4, '8–10', 120, 'Pull to upper chest. Shoulder blades down and back.'),
       ex('Cable Row / Barbell Row', 4, '10–12', 75, "Don't round the back. Squeeze the rhomboids."),
       ex('Single-Arm Dumbbell Row', 3, '10–12', 60, 'Full extension at bottom. Drive elbow to hip.'),
+      ex('Chest-Supported Machine Row', 3, '10–12', 75, 'Chest on the pad so your lower back stays out of it. Pull elbows to hips, squeeze for a count. Extra back volume for Miami.'),
       ex('Straight-Arm Pulldown', 3, '12–15', 60, 'Slight knee bend. Feel the lat.'),
       ex('Face Pulls', 3, '15–20', 45, 'Rope to forehead. External rotation at the top.'),
+      ex('Cable Lateral Raise (single arm)', 3, '15–20', 30, 'Side delts get a second hit this week. Lead with the elbow, last set close to failure.'),
       ex('Straight-Bar Cable Curl', 3, '12–15', 45, 'Low pulley, straight or EZ bar. Elbows pinned at your sides, constant cable tension. Do these first while you are fresh.'),
       ex('Preacher Curl', 3, '10–12', 45, 'Armpits snug on the pad, upper arms fixed. Slow lowering, stop just short of locking out at the bottom to keep tension on the biceps.'),
       ex('Incline Dumbbell Curl', 3, '12–15', 45, 'Full stretch at the bottom. Finisher, so lighter weight is fine.'),
@@ -306,7 +308,7 @@ const WORKOUTS = {
       ex('Incline DB Hex Press', 3, '12–15', 45, 'On the incline bench, press the dumbbells together with palms facing each other. Squeeze them hard into each other the whole rep. Press up, lower slowly, never stop squeezing. Neutral grip, no deep shoulder stretch.'),
       ex('Kneeling Single-Arm Landmine Press', 4, '10–12/side', 60, "Half-kneeling, press along the arc — takes the pressure off your back."),
       ex('Swiss Bar Overhead Press', 3, '8–10', 90, 'Neutral grip, seated or standing. Press straight up, never behind the head. Easiest overhead position on the shoulders.'),
-      ex('Lateral Raises', 3, '12–15', 45, 'Lead with elbows, light weight.'),
+      ex('Lateral Raises', 4, '12–15', 45, 'Lead with elbows. Side delts are the Miami priority, so take every set close to failure.'),
       ex('Swiss Bar Close-Grip Floor Press', 3, '10–12', 60, 'Narrow inner handles, lying on the floor. Elbows tucked, pause the triceps on the floor each rep. Easy on elbows and shoulders.'),
       ex('Dumbbell Tricep Kickback', 3, '12–15', 45, 'Bent over, upper arm stays fixed at your side — no overhead shoulder position at all. Extend and squeeze.'),
       ex('Tricep Extension (cable attachment)', 3, '12–15', 45, 'Pin elbows to sides. Full stretch at the top, squeeze fully at the bottom.'),
@@ -320,6 +322,7 @@ const WORKOUTS = {
       ex('One-Arm Dumbbell Row (bench-braced)', 4, '10–12/side', 60, 'One hand and one knee on the flat bench, back flat. Pull the dumbbell to your hip, squeeze for a count, lower for 3 seconds. The bench holds your torso, so take the last set close to failure. Start with the 50 lb dumbbell, then use the 53 and 63 lb kettlebells for the heavy sets.'),
       ex('Renegade Row', 3, '10/side', 60, 'Hips square to the floor.'),
       ex('Band or Towel Face Pull', 3, '15–20', 45, 'External rotation at the top.'),
+      ex('Lateral Raises', 3, '15–20', 30, 'Side delts get a second hit this week. Lead with the elbow, last set close to failure.'),
       ex('Hammer Curl', 3, '12–15', 45, 'Neutral grip, controlled tempo. Do these first while you are fresh.'),
       ex('EZ Bar Curl', 3, '10–12', 45, 'Strict form, no swinging. The angled grip is easier on the wrists.'),
       ex('Incline Dumbbell Curl', 3, '12–15', 45, 'Full stretch at the bottom. Finisher, so lighter weight is fine.'),
@@ -595,22 +598,25 @@ function roundToIncrement(val, inc) {
   return Math.round(val / inc) * inc;
 }
 
-// Suggested per-set weight ramp for a given exercise, based on its last logged
-// top weight. Compounds ramp up from ~60% to 100% across the sets (matching a
-// real warm-up ramp); isolation moves stay flat at the working weight since
-// there's usually no need to warm up into a light isolation exercise.
+// Suggested per-set weights for an exercise, based on its last logged top
+// weight. Growth comes from sets taken close to failure, so instead of ramping
+// every set, compounds get ONE warm-up set (~60%) and every remaining set is a
+// straight working set at the top weight. Isolation moves are all working sets.
+function isWarmupSet(exName, numSets, i) {
+  return i === 0 && numSets >= 3 && isCompoundLift(exName);
+}
+function buildSetWeights(exName, numSets, top) {
+  const inc = top >= 50 ? 5 : 2.5;
+  const out = [];
+  for (let i = 0; i < numSets; i++) {
+    out.push(isWarmupSet(exName, numSets, i) ? roundToIncrement(top * 0.6, inc) : top);
+  }
+  return out;
+}
 function getSuggestedRamp(exName, numSets) {
   const top = getLastWeight(exName);
   if (!top) return Array(numSets).fill(null);
-  if (!isCompoundLift(exName)) return Array(numSets).fill(top);
-  const inc = top >= 50 ? 5 : 2.5;
-  const ramp = [];
-  for (let i = 0; i < numSets; i++) {
-    const frac = numSets === 1 ? 1 : 0.6 + (0.4 * i / (numSets - 1));
-    ramp.push(roundToIncrement(top * frac, inc));
-  }
-  ramp[ramp.length - 1] = top; // last set always lands exactly on the working weight
-  return ramp;
+  return buildSetWeights(exName, numSets, top);
 }
 
 // Last 3 logged instances of this exact exercise name, most recent first.
@@ -639,20 +645,18 @@ function getWeightRecommendation(exName) {
 
   // Two failures in a row at the same weight -> offer a step down
   if (recent.length >= 2 && recent[0].failure && recent[1].failure && recent[0].weight === recent[1].weight) {
-    return { direction: 'down', suggested: Math.max(0, last.weight - step), reason: 'Hit failure 2 sessions in a row at this weight' };
+    return { direction: 'down', suggested: Math.max(0, last.weight - step), reason: 'Fell short 2 sessions in a row at this weight' };
   }
 
   // Any failure last time -> hold, no increase
   if (last.failure) {
-    return { direction: 'hold', suggested: last.weight, reason: 'Hit failure last time — hold here' };
+    return { direction: 'hold', suggested: last.weight, reason: 'Fell short of the rep range last time. Same weight, beat your reps' };
   }
 
-  // Same weight, no failure, 3 sessions running -> step up
-  if (recent.length >= 3 &&
-      recent[0].weight === recent[1].weight &&
-      recent[1].weight === recent[2].weight &&
-      !recent[0].failure && !recent[1].failure && !recent[2].failure) {
-    return { direction: 'up', suggested: last.weight + step, reason: 'Same weight, clean reps, 3 sessions running' };
+  // Double progression: hit the top of the rep range on every working set
+  // last time -> add weight now.
+  if (!last.failure) {
+    return { direction: 'up', suggested: last.weight + step, reason: 'Top of the rep range on every set last time' };
   }
 
   return null;
@@ -1233,7 +1237,7 @@ function renderWorkout() {
               const done = currentSets[i];
               return `
               <div class="set-weight-row">
-                <span class="set-weight-num h" style="color:${done?accent:'rgba(255,255,255,0.4)'}">SET ${i+1}</span>
+                <span class="set-weight-num h" style="color:${done?accent:'rgba(255,255,255,0.4)'}">${isWarmupSet(exr.name, sets, i) ? 'WARM' : 'SET ' + (isWarmupSet(exr.name, sets, 0) ? i : i + 1)}</span>
                 <input class="set-weight-input" id="set-weight-${i}" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocorrect="off"
                   value="${val}" placeholder="${suggested || '0'}"
                   style="border-color:${val ? accent+'60' : 'rgba(255,255,255,0.1)'}"
@@ -1293,10 +1297,10 @@ function renderWorkout() {
         </div>
         <div class="failure-overlay" id="failure-overlay">
           <div class="failure-q h">How'd it go?</div>
-          <div class="failure-sub">${exr.name}</div>
+          <div class="failure-sub">${exr.name}<br><span style="font-size:12px;opacity:0.8">Working sets only. Did you hit the top of the rep range on each one, finishing 1 or 2 reps short of failure?</span></div>
           <div class="failure-btn-row">
-            <button class="failure-btn" style="border-color:${accent};color:${accent}" onclick="answerFailure(false)">✓ Full Reps</button>
-            <button class="failure-btn" style="border-color:#ef4444;color:#ef4444" onclick="answerFailure(true)">⚠ Hit Failure</button>
+            <button class="failure-btn" style="border-color:${accent};color:${accent}" onclick="answerFailure(false)">✓ Top of range, every set</button>
+            <button class="failure-btn" style="border-color:#ef4444;color:#ef4444" onclick="answerFailure(true)">⚠ Fell short</button>
           </div>
           <button class="skip-btn" style="margin-top:18px" onclick="answerLater()">Decide later</button>
         </div>
@@ -1837,15 +1841,7 @@ function useRecommendedRamp(newTop) {
   const sets = getSetCount(exr);
   const loc = getLocation();
   const accent = exr.isFinisher ? '#ef4444' : loc.accent;
-  const inc = newTop >= 50 ? 5 : 2.5;
-  const compound = isCompoundLift(exr.name);
-  const ramp = [];
-  for (let i = 0; i < sets; i++) {
-    if (!compound) { ramp.push(newTop); continue; }
-    const frac = sets === 1 ? 1 : 0.6 + (0.4 * i / (sets - 1));
-    ramp.push(roundToIncrement(newTop * frac, inc));
-  }
-  if (ramp.length) ramp[ramp.length - 1] = newTop;
+  const ramp = buildSetWeights(exr.name, sets, newTop);
   state.weights[state.exIdx] = ramp;
   for (let i = 0; i < sets; i++) {
     const input = document.getElementById(`set-weight-${i}`);
