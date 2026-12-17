@@ -613,10 +613,36 @@ function buildSetWeights(exName, numSets, top) {
   }
   return out;
 }
-function getSuggestedRamp(exName, numSets) {
+// Old-style sessions ramped the weight every set, so the logged "top" was one
+// heavy grinder, not a weight you can repeat for straight sets. Detect that and
+// start the first straight-set session at ~85% of it.
+const RAMP_TO_STRAIGHT = 0.85;
+function getLastEntryWeights(exName) {
+  for (const s of state.history) {
+    if (s.type === 'yoga') continue;
+    const m = s.exercises?.find(e => e.name === exName);
+    if (m && getTopWeightValue(m.weight)) return m.weight;
+  }
+  return null;
+}
+function wasRamped(w) {
+  if (!Array.isArray(w)) return false;
+  const nums = w.map(parseFloat).filter(n => !isNaN(n) && n > 0);
+  if (nums.length < 2) return false;
+  const working = nums.length >= 3 ? nums.slice(1) : nums;
+  return Math.min(...working) < Math.max(...working);
+}
+function getWorkingWeight(exName) {
   const top = getLastWeight(exName);
-  if (!top) return Array(numSets).fill(null);
-  return buildSetWeights(exName, numSets, top);
+  if (!top) return null;
+  if (!wasRamped(getLastEntryWeights(exName))) return top;
+  const inc = top >= 50 ? 5 : 2.5;
+  return Math.max(inc, roundToIncrement(top * RAMP_TO_STRAIGHT, inc));
+}
+function getSuggestedRamp(exName, numSets) {
+  const work = getWorkingWeight(exName);
+  if (!work) return Array(numSets).fill(null);
+  return buildSetWeights(exName, numSets, work);
 }
 
 // Last 3 logged instances of this exact exercise name, most recent first.
@@ -642,6 +668,12 @@ function getWeightRecommendation(exName) {
   if (recent.length === 0) return null;
   const step = getStepSize(exName);
   const last = recent[0];
+
+  // First straight-set session after the old ramp: start lower, then progress.
+  if (wasRamped(getLastEntryWeights(exName))) {
+    const work = getWorkingWeight(exName);
+    return { direction: 'hold', suggested: work, reason: `Switching to straight sets: start at ~85% of your old ${last.weight} lb top set` };
+  }
 
   // Two failures in a row at the same weight -> offer a step down
   if (recent.length >= 2 && recent[0].failure && recent[1].failure && recent[0].weight === recent[1].weight) {
