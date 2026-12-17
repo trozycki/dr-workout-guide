@@ -1381,7 +1381,7 @@ function renderHistory() {
         <div class="history-title h">SESSION LOG</div>
         <div class="history-count">${state.history.length} session${state.history.length !== 1 ? 's' : ''} saved</div>
       </div>
-      ${state.history.length > 0 ? `<button class="clear-btn" onclick="clearHistory()">Clear All</button>` : ''}
+      ${state.history.length > 0 ? `<div style="display:flex;gap:8px"><button class="clear-btn" style="color:rgba(255,255,255,0.75);border-color:rgba(255,255,255,0.3)" onclick="exportHistory()">Export Log</button><button class="clear-btn" onclick="clearHistory()">Clear All</button></div>` : ''}
     </div>
     <div class="history-list">
       ${state.history.length === 0
@@ -1877,6 +1877,55 @@ function finishSession() {
   try { localStorage.removeItem('wg_active_session'); } catch(e) {}
   state.screen = 'done';
   render();
+}
+
+function csvCell(v) {
+  if (v === null || v === undefined) return '';
+  const str = String(v);
+  return /[",\n]/.test(str) ? '"' + str.replace(/"/g, '""') + '"' : str;
+}
+
+function buildHistoryCsv() {
+  const rows = [['Date', 'Type', 'Workout', 'Location', 'Exercise', 'Finisher', 'Weights by set (lbs)', 'Top weight (lbs)', 'Sets completed', 'Target reps', 'Hit failure', 'Yoga minutes']];
+  // Oldest first so the file reads as a timeline
+  for (const s of [...state.history].reverse()) {
+    if (s.type === 'yoga') {
+      rows.push([s.date, 'Yoga', '', '', '', '', '', '', '', '', '', s.duration]);
+      continue;
+    }
+    for (const ex of (s.exercises || [])) {
+      const w = Array.isArray(ex.weight) ? ex.weight.filter(v => v !== null && v !== undefined && v !== '') : (ex.weight != null && ex.weight !== '' ? [ex.weight] : []);
+      const nums = w.map(Number).filter(n => !isNaN(n));
+      rows.push([
+        s.date, 'Lift', s.workoutName || '', s.locationName || '', ex.name || '',
+        ex.isFinisher ? 'Yes' : '', w.join(' / '), nums.length ? Math.max(...nums) : '',
+        ex.sets, ex.reps, ex.failure ? 'Yes' : '', ''
+      ]);
+    }
+  }
+  return rows.map(r => r.map(csvCell).join(',')).join('\n');
+}
+
+async function exportHistory() {
+  const csv = buildHistoryCsv();
+  const d = new Date();
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const filename = `workout-log-${stamp}.csv`;
+  const blob = new Blob([csv], { type: 'text/csv' });
+  try {
+    const file = new File([blob], filename, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: 'Workout log' });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function clearHistory() {
