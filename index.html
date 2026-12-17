@@ -590,8 +590,28 @@ function isCompoundLift(name) {
   const n = (name || '').toLowerCase();
   return COMPOUND_KEYWORDS.some(k => n.includes(k));
 }
+// Plate-loaded lifts (barbells, Swiss/trap/EZ bar, plate machines) move in
+// 5 lb plates per side only, so every suggestion changes by 10 lb total. No
+// 2.5 lb plates. Dumbbell versions are excluded.
+const PLATE_KEYWORDS = ['barbell', 'bench press', 'swiss bar', 'trap bar', 'ez bar', 'hip thrust', 'smith', 'leg press', 'hammer strength', 'belt squat', 'back squat', 'landmine', 'romanian deadlift', '21s'];
+function isPlateLoaded(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('dumbbell') || n.includes('cable') || /\bdb\b/.test(n)) return false;
+  return PLATE_KEYWORDS.some(k => n.includes(k));
+}
 function getStepSize(name) {
+  if (isPlateLoaded(name)) return 10;
   return isCompoundLift(name) ? 5 : 2.5;
+}
+// Round a target weight for a lift. Plate-loaded lifts round to the nearest
+// 10 lb away from a known loaded weight (the anchor), so the bar math always
+// works out in 5s per side whatever the bar weighs.
+function roundForLift(exName, val, anchor) {
+  if (isPlateLoaded(exName) && anchor) {
+    return Math.max(anchor % 10 || 10, anchor + Math.round((val - anchor) / 10) * 10);
+  }
+  const inc = val >= 50 ? 5 : 2.5;
+  return roundToIncrement(val, inc);
 }
 
 function roundToIncrement(val, inc) {
@@ -606,10 +626,9 @@ function isWarmupSet(exName, numSets, i) {
   return i === 0 && numSets >= 3 && isCompoundLift(exName);
 }
 function buildSetWeights(exName, numSets, top) {
-  const inc = top >= 50 ? 5 : 2.5;
   const out = [];
   for (let i = 0; i < numSets; i++) {
-    out.push(isWarmupSet(exName, numSets, i) ? roundToIncrement(top * 0.6, inc) : top);
+    out.push(isWarmupSet(exName, numSets, i) ? roundForLift(exName, top * 0.6, top) : top);
   }
   return out;
 }
@@ -636,8 +655,7 @@ function getWorkingWeight(exName) {
   const top = getLastWeight(exName);
   if (!top) return null;
   if (!wasRamped(getLastEntryWeights(exName))) return top;
-  const inc = top >= 50 ? 5 : 2.5;
-  return Math.max(inc, roundToIncrement(top * RAMP_TO_STRAIGHT, inc));
+  return Math.max(2.5, roundForLift(exName, top * RAMP_TO_STRAIGHT, top));
 }
 function getSuggestedRamp(exName, numSets) {
   const work = getWorkingWeight(exName);
