@@ -599,8 +599,16 @@ function isPlateLoaded(name) {
   if (n.includes('dumbbell') || n.includes('cable') || /\bdb\b/.test(n)) return false;
   return PLATE_KEYWORDS.some(k => n.includes(k));
 }
+// Dumbbell work moves in 5 lb jumps (most racks don't have 2.5s in between).
+const DB_KEYWORDS = ['dumbbell', 'lateral raise', 'hammer curl', 'kickback', 'spider curl', 'goblet', 'renegade', 'step-up', 'lunges', 'arnold'];
+function isDumbbell(name) {
+  const n = (name || '').toLowerCase();
+  if (n.includes('cable') || n.includes('band') || n.includes('kettlebell') || n.includes('kb ')) return false;
+  return /\bdb\b/.test(n) || DB_KEYWORDS.some(k => n.includes(k));
+}
 function getStepSize(name) {
   if (isPlateLoaded(name)) return 10;
+  if (isDumbbell(name)) return 5;
   return isCompoundLift(name) ? 5 : 2.5;
 }
 // Round a target weight for a lift. Plate-loaded lifts round to the nearest
@@ -610,6 +618,7 @@ function roundForLift(exName, val, anchor) {
   if (isPlateLoaded(exName) && anchor) {
     return Math.max(anchor % 10 || 10, anchor + Math.round((val - anchor) / 10) * 10);
   }
+  if (isDumbbell(exName)) return Math.max(5, roundToIncrement(val, 5));
   const inc = val >= 50 ? 5 : 2.5;
   return roundToIncrement(val, inc);
 }
@@ -690,7 +699,7 @@ function getWeightRecommendation(exName) {
   // First straight-set session after the old ramp: start lower, then progress.
   if (wasRamped(getLastEntryWeights(exName))) {
     const work = getWorkingWeight(exName);
-    return { direction: 'hold', suggested: work, reason: `Switching to straight sets: start at ~85% of your old ${last.weight} lb top set` };
+    return { direction: 'hold', suggested: work, reason: `Switching to straight sets: start at ${work} lb (your old top set was ${last.weight})` };
   }
 
   // Two failures in a row at the same weight -> offer a step down
