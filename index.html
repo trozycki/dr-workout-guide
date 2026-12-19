@@ -78,6 +78,8 @@
   .set-weight-unit { font-size: 11px; color: rgba(255,255,255,0.3); width: 22px; flex-shrink: 0; }
   .set-circle-sm { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.14); background: transparent; color: rgba(255,255,255,0.28); font-family: 'Barlow Condensed', sans-serif; font-weight: 900; font-size: 15px; cursor: pointer; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
   .rec-text { font-size: 12px; font-weight: 600; line-height: 1.4; }
+  .drop-toggle { margin-top: 10px; width: 100%; background: transparent; border: 1.5px dashed rgba(255,255,255,0.2); border-radius: 10px; padding: 9px 12px; color: rgba(255,255,255,0.6); font-size: 13px; font-weight: 700; cursor: pointer; font-family: 'Barlow', sans-serif; }
+  .drop-hint { margin-top: 8px; font-size: 12.5px; line-height: 1.45; color: rgba(255,255,255,0.7); background: rgba(255,255,255,0.05); border-radius: 10px; padding: 9px 12px; }
   .rec-use-btn { border: none; border-radius: 20px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; font-family: 'Barlow', sans-serif; }
   .failure-overlay { position: absolute; inset: 0; background: rgba(10,10,10,0.97); border-radius: 20px; display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 11; padding: 24px; text-align: center; }
   .failure-overlay.visible { display: flex; }
@@ -495,6 +497,7 @@ const state = {
   setsMap: {},
   weights: {},
   failureMap: {},
+  dropMap: {},
   timerSec: null,
   timerMax: null,
   timerInterval: null,
@@ -641,6 +644,30 @@ function buildSetWeights(exName, numSets, top) {
   }
   return out;
 }
+// Drop sets: optional, last set only, on isolation / cable / machine work that is
+// easy to strip and safe to fail on. Never on barbell or plate-loaded lifts or
+// heavy free-weight compounds (bench, squat, deadlift, presses, lunges).
+const DROP_EXCLUDE = /squat|deadlift|lunge|step-up|goblet|renegade|bench press|dip|thrust|overhead press|shoulder press|incline .*press|floor press|squeeze press|arnold|^dumbbell fly|floor fly|pullover|swing/;
+function isDropSetEligible(exr) {
+  if (!isEligibleForOverload(exr) || isPlateLoaded(exr.name)) return false;
+  const n = (exr.name || '').toLowerCase();
+  if (DROP_EXCLUDE.test(n) && !/^cable|machine|pec deck/.test(n)) return false;
+  return true;
+}
+// Two drops of roughly 25% each from the last working set's weight
+function getDropWeights(exName, w) {
+  const top = Number(w);
+  if (!top || isNaN(top)) return [];
+  const d1 = roundForLift(exName, top * 0.75, top);
+  const d2 = roundForLift(exName, top * 0.55, top);
+  return [d1, d2].filter((v, i, a) => v > 0 && v < top && (i === 0 || v < a[0]));
+}
+function toggleDropSet() {
+  state.dropMap[state.exIdx] = !state.dropMap[state.exIdx];
+  saveActiveSession();
+  render();
+}
+
 // Old-style sessions ramped the weight every set, so the logged "top" was one
 // heavy grinder, not a weight you can repeat for straight sets. Detect that and
 // start the first straight-set session at ~85% of it.
@@ -753,6 +780,7 @@ function saveActiveSession() {
       setsMap: state.setsMap,
       weights: state.weights,
       failureMap: state.failureMap,
+      dropMap: state.dropMap,
       timerEndAt: state.timerEndAt || null,
       timerMax: state.timerMax || null,
       timerBellFired: state.timerBellFired || false,
@@ -780,6 +808,7 @@ function restoreActiveSession() {
   state.setsMap = saved.setsMap || {};
   state.weights = saved.weights || {};
   state.failureMap = saved.failureMap || {};
+  state.dropMap = saved.dropMap || {};
   state.screen = 'workout';
 
   if (saved.timerEndAt) {
@@ -1308,6 +1337,13 @@ function renderWorkout() {
               </div>`;
             }).join('')}
           </div>
+          ${isDropSetEligible(exr) ? (() => {
+            const on = !!state.dropMap[state.exIdx];
+            const drops = getDropWeights(exr.name, curWArr[sets - 1] || suggestedRamp[sets - 1] || lastW);
+            return `
+          <button class="drop-toggle" style="${on ? `border-style:solid;border-color:${accent};color:${accent}` : ''}" onclick="toggleDropSet()">${on ? '✓ Drop set on last set' : '＋ Drop set on last set (optional)'}</button>
+          ${on ? `<div class="drop-hint">Take your last set to 1 rep shy of failure, then <b>no rest</b>: drop to ${drops.length ? drops.map(d => `<b>${d} lbs</b>`).join(', then ') : 'about 25% lighter, twice'}, as many clean reps as you can each time. Answer the rep question for your main sets only.</div>` : ''}`;
+          })() : ''}
           <div class="all-done-msg" id="all-done-msg" style="color:${accent};${allDone?'display:block':''}">
             ✓ Done — swipe forward or tap Next
           </div>
@@ -1423,7 +1459,7 @@ function renderDone() {
       <div class="summary-title">Session Summary</div>
       ${last.exercises.map(ex => `
         <div class="summary-row">
-          <span class="summary-ex">${ex.isFinisher ? '🔥 ' : ''}${ex.name}</span>
+          <span class="summary-ex">${ex.isFinisher ? '🔥 ' : ''}${ex.name}${ex.dropSet ? ' <span style="opacity:.6">· drop set</span>' : ''}</span>
           <div class="summary-vals">
             ${formatWeightDisplay(ex.weight) ? `<span class="summary-weight h" style="color:${loc.accent}">${formatWeightDisplay(ex.weight)} lbs</span>` : '<span class="summary-reps">—</span>'}
             <span class="summary-reps">${ex.sets}×${ex.reps}</span>
@@ -1472,7 +1508,7 @@ function renderHistory() {
               </div>
               ${(s.exercises||[]).map(ex => `
                 <div class="history-ex-row">
-                  <span class="history-ex-name">${ex.isFinisher ? '🔥 ' : ''}${ex.name}</span>
+                  <span class="history-ex-name">${ex.isFinisher ? '🔥 ' : ''}${ex.name}${ex.dropSet ? ' <span style="opacity:.6">· drop set</span>' : ''}</span>
                   <div class="history-ex-vals">
                     ${formatWeightDisplay(ex.weight) ? `<span class="history-ex-weight h" style="color:${a}">${formatWeightDisplay(ex.weight)} lbs</span>` : '<span class="history-ex-reps">—</span>'}
                     <span class="history-ex-reps">${ex.sets}×${ex.reps}</span>
@@ -1781,7 +1817,7 @@ function selectWorkout(workoutId) {
   const loc = getLocation();
   state.workout = WORKOUTS[state.location].find(w => w.id === workoutId);
   state.abFinisher = state.workout.id.endsWith('-pump') ? null : pickAbFinisher();
-  state.exIdx = 0; state.setsMap = {}; state.weights = {}; state.failureMap = {};
+  state.exIdx = 0; state.setsMap = {}; state.weights = {}; state.failureMap = {}; state.dropMap = {};
   state.screen = 'workout';
   render();
 }
@@ -1923,6 +1959,7 @@ function finishSession() {
       isFinisher: ex.isFinisher,
       weight: state.weights[i] || null,
       failure: state.failureMap[i] || false,
+      dropSet: !!state.dropMap[i],
       sets: (state.setsMap[i] || []).filter(Boolean).length,
       reps: ex.type === 'superset' ? `${ex.a.reps} / ${ex.b.reps}` : (ex.reps || '—'),
     }))
@@ -1941,7 +1978,7 @@ function csvCell(v) {
 }
 
 function buildHistoryCsv() {
-  const rows = [['Date', 'Type', 'Workout', 'Location', 'Exercise', 'Finisher', 'Weights by set (lbs)', 'Top weight (lbs)', 'Sets completed', 'Target reps', 'Hit failure', 'Yoga minutes']];
+  const rows = [['Date', 'Type', 'Workout', 'Location', 'Exercise', 'Finisher', 'Weights by set (lbs)', 'Top weight (lbs)', 'Sets completed', 'Target reps', 'Hit failure', 'Yoga minutes', 'Drop set']];
   // Oldest first so the file reads as a timeline
   for (const s of [...state.history].reverse()) {
     if (s.type === 'yoga') {
@@ -1954,7 +1991,7 @@ function buildHistoryCsv() {
       rows.push([
         s.date, 'Lift', s.workoutName || '', s.locationName || '', ex.name || '',
         ex.isFinisher ? 'Yes' : '', w.join(' / '), nums.length ? Math.max(...nums) : '',
-        ex.sets, ex.reps, ex.failure ? 'Yes' : '', ''
+        ex.sets, ex.reps, ex.failure ? 'Yes' : '', '', ex.dropSet ? 'Yes' : ''
       ]);
     }
   }
