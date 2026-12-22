@@ -241,7 +241,7 @@ const WORKOUTS = {
       ex('Straight-Arm Pulldown', 3, '12–15', 60, 'Slight knee bend. Feel the lat.'),
       ex('Face Pulls', 3, '15–20', 60, 'Rope to forehead. External rotation at the top.'),
       ex('Cable Lateral Raise (single arm)', 3, '15–20', 30, 'Side delts get a second hit this week. Lead with the elbow, last set close to failure.'),
-      ex('Straight-Bar Cable Curl', 3, '12–15', 60, 'Low pulley, straight or EZ bar. Elbows pinned at your sides, constant cable tension. Do these first while you are fresh.'),
+      ex('EZ-Bar Cable Curl', 3, '12–15', 60, 'Low pulley, EZ bar (or a long straight bar) so your hands sit wider and angled. Elbows pinned at your sides, constant cable tension. Do these first while you are fresh.'),
       ex('Preacher Curl', 3, '10–12', 60, 'Armpits snug on the pad, upper arms fixed. Slow lowering, stop just short of locking out at the bottom to keep tension on the biceps.'),
       ex('Incline Dumbbell Curl', 3, '12–15', 60, 'Full stretch at the bottom. Finisher, so lighter weight is fine.'),
     ]},
@@ -291,7 +291,7 @@ const WORKOUTS = {
       superset('Incline DB Press', '15', 'Full stretch at the bottom, squeeze chest at the top.', 'Chest-Supported DB Row', '15/side', 'Pull elbow to hip, pause 1 sec.', 3, 40),
       superset('Cable Fly', '15–20', 'Hold the squeeze for 1 sec.', 'Straight-Arm Pulldown', '15–20', 'Feel the lats flare.', 3, 40),
       ex('Incline DB Curl', 3, '12–15', 30, 'Deep stretch, no swinging.'),
-      ex('Cable Curl', 3, '15', 30, 'Constant tension.'),
+      ex('Cable Curl', 3, '15', 30, 'EZ bar or a long straight bar, hands wider and angled. Constant tension.'),
       ex('Cable Lateral Raise (single arm)', 3, '15–20', 30, 'Lead with the elbow. Capped shoulders show in a fitted shirt.'),
       ex('Rope Tricep Pushdown', 3, '15', 30, 'Pin elbows, spread the rope at the bottom. Full squeeze.'),
       ex('21s — Barbell Curl', 1, '7 each', 30, '7 bottom half + 7 top half + 7 full reps = 21 total, one continuous set.', false, ['7 Bottom', '7 Top', '7 Full']),
@@ -454,7 +454,7 @@ const WORKOUTS = {
       superset('Incline DB Press', '15', 'Full stretch at the bottom, squeeze chest at the top.', 'One-Arm DB Row (bench supported)', '15/side', 'Pull elbow to hip, pause 1 sec.', 3, 40),
       superset('Cable Fly', '15–20', 'Hold the squeeze for 1 sec.', 'Straight-Arm Pulldown (cable)', '15–20', 'Feel the lats flare.', 3, 40),
       ex('DB Curl', 3, '12–15', 30, 'Elbows pinned, slow lowering.'),
-      ex('Cable Curl', 3, '15', 30, 'Constant tension.'),
+      ex('Cable Curl', 3, '15', 30, 'EZ bar or a long straight bar, hands wider and angled. Constant tension.'),
       ex('Lateral Raises (cable or DB)', 3, '15–20', 30, 'Lead with the elbow. Capped shoulders show in a fitted shirt.'),
       ex('Tricep Pushdown (cable)', 3, '15', 30, 'Pin elbows, full squeeze at the bottom.'),
       ex('21s — DB Curl', 1, '7 each', 30, '7 bottom half + 7 top half + 7 full reps = 21 total, one continuous set.', false, ['7 Bottom', '7 Top', '7 Full']),
@@ -580,9 +580,14 @@ function getTopWeightValue(w) {
   return parseFloat(w);
 }
 
+// Renamed exercises keep their history: new name -> old names
+const NAME_ALIASES = { 'EZ-Bar Cable Curl': ['Straight-Bar Cable Curl'] };
+function sameExercise(logged, exName) {
+  return logged === exName || (NAME_ALIASES[exName] || []).includes(logged);
+}
 function getLastWeight(exName) {
   for (const s of state.history) {
-    const m = s.exercises?.find(e => e.name === exName);
+    const m = s.exercises?.find(e => sameExercise(e.name, exName));
     const top = m ? getTopWeightValue(m.weight) : null;
     if (top) return top;
   }
@@ -647,15 +652,17 @@ function buildSetWeights(exName, numSets, top) {
   }
   return out;
 }
-// Drop sets: optional, last set only, on isolation / cable / machine work that is
-// easy to strip and safe to fail on. Never on barbell or plate-loaded lifts or
-// heavy free-weight compounds (bench, squat, deadlift, presses, lunges).
-const DROP_EXCLUDE = /squat|deadlift|lunge|step-up|goblet|renegade|bench press|dip|thrust|overhead press|shoulder press|incline .*press|floor press|squeeze press|arnold|^dumbbell fly|floor fly|pullover|swing/;
+// Drop sets: optional, last set only, and ONLY on cable work and simple
+// cable-stack machines (pulldowns, pushdowns, cable rows/curls/raises, leg
+// extension/curl). Never on dumbbells, barbells, plate-loaded lifts, or complex
+// machines like chest-supported rows (Tom, 12/22).
+const DROP_INCLUDE = /cable|pulldown|pushdown|face pull|leg extension|leg curl|pec deck/;
+const DROP_EXCLUDE = /band|chest-supported|machine row|bench press|squat|deadlift|lunge|step-up|thrust/;
 function isDropSetEligible(exr) {
   if (!isEligibleForOverload(exr) || isPlateLoaded(exr.name)) return false;
   const n = (exr.name || '').toLowerCase();
-  if (DROP_EXCLUDE.test(n) && !/^cable|machine|pec deck/.test(n)) return false;
-  return true;
+  if (/^(dumbbell|db )/.test(n) && !/cable/.test(n)) return false;
+  return DROP_INCLUDE.test(n) && !DROP_EXCLUDE.test(n);
 }
 // Two drops of roughly 25% each from the last working set's weight
 function getDropWeights(exName, w) {
@@ -702,7 +709,7 @@ const RAMP_TO_STRAIGHT = 0.85;
 function getLastEntryWeights(exName) {
   for (const s of state.history) {
     if (s.type === 'yoga') continue;
-    const m = s.exercises?.find(e => e.name === exName);
+    const m = s.exercises?.find(e => sameExercise(e.name, exName));
     if (m && getTopWeightValue(m.weight)) return m.weight;
   }
   return null;
@@ -732,7 +739,7 @@ function getRecentInstances(exName, limit) {
   const out = [];
   for (const s of state.history) {
     if (s.type === 'yoga') continue;
-    const m = s.exercises?.find(e => e.name === exName);
+    const m = s.exercises?.find(e => sameExercise(e.name, exName));
     const top = m ? getTopWeightValue(m.weight) : null;
     if (m && top) {
       out.push({ weight: top, failure: !!m.failure });
