@@ -617,8 +617,16 @@ function isDumbbell(name) {
   if (n.includes('cable') || n.includes('band') || n.includes('kettlebell') || n.includes('kb ')) return false;
   return /\bdb\b/.test(n) || DB_KEYWORDS.some(k => n.includes(k));
 }
+// Fixed-weight EZ bars (Tom's gym has 30 / 40 / 50 lb for preacher curls):
+// only 10 lb jumps exist, so add reps first and move up a bar once every set
+// hits the top of the rep range (double progression handles that).
+const FIXED_BAR_KEYWORDS = ['preacher curl'];
+function isFixedBar(name) {
+  const n = (name || '').toLowerCase();
+  return FIXED_BAR_KEYWORDS.some(k => n.includes(k));
+}
 function getStepSize(name) {
-  if (isPlateLoaded(name)) return 10;
+  if (isPlateLoaded(name) || isFixedBar(name)) return 10;
   if (isDumbbell(name)) return 5;
   return isCompoundLift(name) ? 5 : 2.5;
 }
@@ -626,6 +634,7 @@ function getStepSize(name) {
 // 10 lb away from a known loaded weight (the anchor), so the bar math always
 // works out in 5s per side whatever the bar weighs.
 function roundForLift(exName, val, anchor) {
+  if (isFixedBar(exName)) return Math.max(10, roundToIncrement(val, 10));
   if (isPlateLoaded(exName) && anchor) {
     return Math.max(anchor % 10 || 10, anchor + Math.round((val - anchor) / 10) * 10);
   }
@@ -752,6 +761,15 @@ function getRecentInstances(exName, limit) {
 // Returns null (no recommendation to show) or:
 // { direction: 'up'|'down'|'hold', suggested: number, reason: string }
 function getWeightRecommendation(exName) {
+  const rec = getWeightRecommendationRaw(exName);
+  // Fixed bars only come in 10 lb steps: snap every suggestion to a real bar
+  if (rec && isFixedBar(exName)) {
+    rec.suggested = roundForLift(exName, rec.suggested);
+    if (rec.direction === 'up') rec.reason = 'Top of the rep range on every set last time. Next bar up';
+  }
+  return rec;
+}
+function getWeightRecommendationRaw(exName) {
   const recent = getRecentInstances(exName, 3);
   if (recent.length === 0) return null;
   const step = getStepSize(exName);
