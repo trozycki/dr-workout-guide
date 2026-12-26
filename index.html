@@ -1353,7 +1353,7 @@ function renderWorkout() {
         </div>
         ${titleBlock}
         <div class="stats-row">
-          ${[['ROUNDS',sets],['REPS',reps],['REST',rest]].map(([l,v]) => `
+          ${(exr.customLabels ? [['SET',1],['REPS',reps === '7 each' ? '21' : reps],['REST',rest]] : [['ROUNDS',sets],['REPS',reps],['REST',rest]]).map(([l,v]) => `
             <div class="stat-box">
               <div class="stat-val h" style="color:${accent}">${v}</div>
               <div class="stat-label">${l}</div>
@@ -1424,7 +1424,7 @@ function renderWorkout() {
           </div>
         </div>`}
         <div class="sets-section">
-          <div class="sets-label">${isSuperset ? 'Tap each round when both exercises are done' : (exr.customLabels ? 'Tap each part in order' : 'Tap each set when complete')}</div>
+          <div class="sets-label">${isSuperset ? 'Tap each round when both exercises are done' : (exr.customLabels ? 'One continuous set: tap each part as you finish it, no rest between parts' : 'Tap each set when complete')}</div>
           <div class="sets-row">
             ${currentSets.map((done, i) => `
               <button class="set-circle${done?' done':''}" id="set-${i}"
@@ -1704,7 +1704,9 @@ function tapSet(i) {
   }
 
   const isLastSet = i === sets - 1;
-  if (next[i] && exr.restSec > 0) startTimer(exr.restSec, next[i] && isLastSet);
+  // Multi-part sets (21s) are one continuous set: rest only after the last part
+  const restNow = exr.customLabels ? allDone : true;
+  if (next[i] && exr.restSec > 0 && restNow) startTimer(exr.restSec, next[i] && isLastSet);
   else { stopTimerUI(); saveActiveSession(); }
 }
 
@@ -2031,7 +2033,7 @@ function finishSession() {
       failure: state.failureMap[i] || false,
       dropSet: !!state.dropMap[i],
       drops: state.dropMap[i] ? (state.dropLog[i] || []).filter(d => d.r).map(d => ({ weight: Number(d.w) || null, reps: Number(d.r) || null })) : undefined,
-      sets: (state.setsMap[i] || []).filter(Boolean).length,
+      sets: ex.customLabels ? ((state.setsMap[i] || []).filter(Boolean).length === ex.customLabels.length ? 1 : 0) : (state.setsMap[i] || []).filter(Boolean).length,
       reps: ex.type === 'superset' ? `${ex.a.reps} / ${ex.b.reps}` : (ex.reps || '—'),
     }))
   };
